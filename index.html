@@ -1,0 +1,279 @@
+<!--
+  Clash Comparison Dashboard - HTML version for Google Apps Script Web App
+  Description: Three-column interactive interface for comparing 5 priority sets (20 categories each)
+  with integrated tooltips, hover help cloud, and Apps Script backend hooks.
+-->
+
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Clash Comparison Dashboard</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: linear-gradient(to bottom, #f8f9fa, #ffffff);
+      margin: 0;
+      padding: 20px;
+    }
+    h1 {
+      font-size: 24px;
+      font-weight: 700;
+    }
+    .container {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 20px;
+      max-width: 1200px;
+      margin: auto;
+    }
+    .panel {
+      background: #fff;
+      border-radius: 16px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+      padding: 16px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .panel h2 {
+      font-size: 18px;
+      margin-bottom: 10px;
+    }
+    .priority-option {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 8px;
+      border-radius: 8px;
+      transition: background 0.2s;
+    }
+    .priority-option:hover { background: #f5f5f5; }
+    .priority-color {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+    }
+    .color-high { background: #ef4444; }
+    .color-medium { background: #facc15; }
+    .color-low { background: #22c55e; }
+    .color-oop { background: #fb923c; }
+    .color-nr { background: #9ca3af; }
+    .table {
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      overflow-y: auto;
+      height: 60vh;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px;
+      border-bottom: 1px solid #eee;
+      cursor: pointer;
+    }
+    .row:hover { background: #f9fafb; }
+    .footer-bar {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #fff;
+      border-radius: 50px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+      padding: 10px 20px;
+      display: flex;
+      gap: 10px;
+    }
+    .btn {
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      cursor: pointer;
+      font-weight: 500;
+    }
+    .btn-primary { background: #6366f1; color: white; }
+    .btn-success { background: #10b981; color: white; }
+    .btn-warning { background: #f59e0b; color: white; }
+    .help-cloud {
+      position: absolute;
+      top: 60px;
+      right: 40px;
+      width: 300px;
+      background: #fff;
+      padding: 16px;
+      border-radius: 16px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+      display: none;
+    }
+    .tooltip {
+      position: fixed;
+      background: rgba(0,0,0,0.8);
+      color: #fff;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <h1>Clash Comparison Dashboard</h1>
+    <div>
+      <button id="helpBtn" style="width:40px;height:40px;border-radius:50%;border:none;background:#f3f4f6;font-size:18px;cursor:pointer;">?</button>
+      <button onclick="resetSelections()" class="btn btn-primary">Reset</button>
+    </div>
+  </div>
+
+  <div id="helpCloud" class="help-cloud">
+    <strong>How to use:</strong>
+    <p>Select one priority to set Comparator A and another for Comparator B. Use “Copy” to copy the suffix, “Filter & Redirect” to apply both filters, or “Generate Clash Detection” to simulate an automated clash process.</p>
+  </div>
+
+  <div class="container">
+    <!-- Priority Selector -->
+    <div class="panel">
+      <h2>Priority Selector</h2>
+      <div id="priorityList"></div>
+    </div>
+
+    <!-- Comparator A -->
+    <div class="panel">
+      <h2>Comparator A</h2>
+      <div class="table" id="tableA"></div>
+    </div>
+
+    <!-- Comparator B -->
+    <div class="panel">
+      <h2>Comparator B</h2>
+      <div class="table" id="tableB"></div>
+    </div>
+  </div>
+
+  <!-- Floating footer buttons -->
+  <div class="footer-bar">
+    <button class="btn btn-primary" onclick="redirectWithFilters()">Filter & Redirect</button>
+    <button class="btn btn-success" onclick="generateClash()">Generate Clash Detection</button>
+    <button class="btn btn-warning" onclick="manualClash()">Manual Clash Creation</button>
+  </div>
+
+  <div id="tooltip" class="tooltip"></div>
+
+  <script>
+    const PRIORITIES = [
+      { id: 'high', label: 'High', color: 'color-high', suffix: '_H' },
+      { id: 'medium', label: 'Medium', color: 'color-medium', suffix: '_M' },
+      { id: 'low', label: 'Low', color: 'color-low', suffix: '_L' },
+      { id: 'out_of_protocol', label: 'Out of Protocol', color: 'color-oop', suffix: '_OOP' },
+      { id: 'not_required', label: 'Not Required', color: 'color-nr', suffix: '_NR' }
+    ];
+
+    let categoriesMap = {};
+    let firstSelected = null;
+    let secondSelected = null;
+
+    function generateCategories() {
+      PRIORITIES.forEach(p => {
+        categoriesMap[p.id] = Array.from({ length: 20 }, (_, i) => ({
+          name: `Category ${i + 1}`,
+          suffix: `${p.suffix}${String(i + 1).padStart(2, '0')}`,
+          description: `Details for ${p.label} - Category ${i + 1}`
+        }));
+      });
+    }
+
+    function renderPriorities() {
+      const container = document.getElementById('priorityList');
+      container.innerHTML = '';
+      PRIORITIES.forEach(p => {
+        const div = document.createElement('div');
+        div.className = 'priority-option';
+        div.innerHTML = `
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div class="priority-color ${p.color}"></div>
+            <label>${p.label}</label>
+          </div>
+          <input type="checkbox" onchange="selectPriority('${p.id}')" ${firstSelected === p.id || secondSelected === p.id ? 'checked' : ''}>`;
+        container.appendChild(div);
+      });
+    }
+
+    function selectPriority(id) {
+      if (!firstSelected) firstSelected = id;
+      else if (firstSelected && firstSelected !== id) secondSelected = id;
+      else if (firstSelected === id) { firstSelected = null; secondSelected = null; }
+      renderPriorities();
+      renderTables();
+    }
+
+    function renderTables() {
+      const tableA = document.getElementById('tableA');
+      const tableB = document.getElementById('tableB');
+      tableA.innerHTML = tableB.innerHTML = '';
+      if (firstSelected) {
+        categoriesMap[firstSelected].forEach(cat => {
+          const row = document.createElement('div');
+          row.className = 'row';
+          row.innerHTML = `<div>${cat.name}</div><button onclick=\"copySuffix('${cat.suffix}')\">Copy</button>`;
+          tableA.appendChild(row);
+        });
+      }
+      if (secondSelected) {
+        categoriesMap[secondSelected].forEach(cat => {
+          const row = document.createElement('div');
+          row.className = 'row';
+          row.innerHTML = `<div>${cat.name}</div><button onclick=\"copySuffix('${cat.suffix}')\">Copy</button>`;
+          tableB.appendChild(row);
+        });
+      }
+    }
+
+    function copySuffix(suffix) {
+      navigator.clipboard.writeText(suffix);
+      showTooltip(`Suffix ${suffix} copied!`);
+    }
+
+    function showTooltip(text) {
+      const tooltip = document.getElementById('tooltip');
+      tooltip.innerText = text;
+      tooltip.style.display = 'block';
+      tooltip.style.left = '50%';
+      tooltip.style.top = '90%';
+      setTimeout(() => tooltip.style.display = 'none', 2000);
+    }
+
+    function resetSelections() {
+      firstSelected = null;
+      secondSelected = null;
+      renderPriorities();
+      renderTables();
+    }
+
+    function redirectWithFilters() {
+      if (!firstSelected || !secondSelected) return alert('Select two priorities first!');
+      const url = `https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec?action=filter&priorityA=${firstSelected}&priorityB=${secondSelected}`;
+      window.open(url, '_blank');
+    }
+
+    function generateClash() {
+      if (!firstSelected || !secondSelected) return alert('Select two priorities first!');
+      google.script.run.withSuccessHandler(() => alert('Clash generation executed!')).generateClash(firstSelected, secondSelected);
+    }
+
+    function manualClash() {
+      alert('Manual clash creation: copy suffix and paste into your clash management tool.');
+    }
+
+    document.getElementById('helpBtn').addEventListener('mouseenter', () => {
+      document.getElementById('helpCloud').style.display = 'block';
+    });
+    document.getElementById('helpBtn').addEventListener('mouseleave', () => {
+      document.getElementById('helpCloud').style.display = 'none';
+    });
+
+    generateCategories();
+    renderPriorities();
+  </script>
+</body>
+</html>
